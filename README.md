@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.17-brightgreen?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/version-2.18-brightgreen?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker" />
   <img src="https://img.shields.io/badge/Python-3-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=white" alt="React" />
@@ -21,7 +21,7 @@
 </p>
 
 
-https://github.com/user-attachments/assets/707d1a70-33ad-42cd-bf8d-0fb256ed7656
+https://github.com/user-attachments/assets/7948725e-ce12-4fda-adab-e900fe2b697e
 
 
 ---
@@ -38,7 +38,7 @@ Most honeypots give you a wall of logs. **Melissae gives you a fleet of decoys, 
 - **Leaked secrets** : The web decoy leaves one believable secrets file behind (`.env`, `.git`, a Docker Compose file, an MCP or SFTP configuration, a script). The accounts inside work on SSH, Telnet, MySQL and Redis, which gives the reader away.
 
 **Detect**
-- **Scoring** : 37 YAML rules rate each IP from 0 to 100 (benign · suspicious · malicious).
+- **Scoring** : 52 YAML rules, each tied to its decoys, rate each IP from 0 to 100 (benign · suspicious · malicious).
 - **Campaigns** : Links IPs that share a payload, a dropped file, a script, a toolkit or a credential list, and explains why.
 - **Notifications** : Sends grouped alerts and sensor outages to Discord, Slack or any JSON endpoint.
 - **Trusted IPs** : Your own scanners raise no alert and get no score.
@@ -57,7 +57,7 @@ Most honeypots give you a wall of logs. **Melissae gives you a fleet of decoys, 
 <details>
 <summary><strong>🚨 Alerts &amp; detection rules</strong></summary>
 <br>
-<img alt="Alert queue grouped by rule and source" src="docs/screenshots/alerts.png" />
+<img alt="Alert queue: one row per attacker, with its verdict and its rules, the most severe first" src="docs/screenshots/alerts.png" />
 <img alt="Detection rules with severity, score and trigger" src="docs/screenshots/rules.png" />
 </details>
 

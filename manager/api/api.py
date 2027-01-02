@@ -7,7 +7,6 @@ import base64
 import hashlib
 import ipaddress
 import json
-import math
 import os
 import re
 import socket
@@ -889,7 +888,8 @@ def _score_breakdown(threat):
     rows = []
     for r in threat.get("rules") or []:
         count = max(1, int(r.get("count") or 1))
-        rows.append({**r, "contribution": round(int(r.get("score") or 0) + 5.0 * math.log2(count), 1)})
+        rows.append({**r, "contribution": round(rule_engine.contribution(
+            int(r.get("score") or 0), count, r.get("severity") or "medium"), 1)})
     rows.sort(key=lambda r: (-r["contribution"], str(r.get("id"))))
     return rows
 
@@ -1894,7 +1894,7 @@ def api_alerts_count():
             "resolved": 0,
             "total": 0,
             "groups": 0,
-            "new_groups": 0,
+            "new_attackers": 0,
             "severity": {"low": 0, "medium": 0, "high": 0, "critical": 0},
         }
 
@@ -1920,65 +1920,78 @@ def api_alerts_count():
         if rows:
             out["groups"] = int(rows[0].get("n", 0))
 
-        new_group_query = dict(query)
-        new_group_query["status"] = "new"
-        group_pipeline = [
-            {"$match": new_group_query},
-            {"$group": {"_id": {"rule_id": "$rule_id", "ip": "$ip"}}},
+        rows = list(db["alerts"].aggregate([
+            {"$match": {**query, "status": "new"}},
+            {"$group": {"_id": "$ip"}},
             {"$count": "n"},
-        ]
-        rows = list(db["alerts"].aggregate(group_pipeline))
+        ]))
         if rows:
-            out["new_groups"] = int(rows[0].get("n", 0))
+            out["new_attackers"] = int(rows[0].get("n", 0))
 
         return jsonify(out)
     except PyMongoError:
         return jsonify({"error": "Database error"}), 500
 
 
-_SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+_SEVERITIES = ["low", "medium", "high", "critical"]
 
 
-@app.route("/api/alerts/groups", methods=["GET"])
-def api_alert_groups():
+@app.route("/api/alerts/attackers", methods=["GET"])
+def api_alert_attackers():
+    """One row per attacker, the most severe alerts first."""
     try:
         db = get_db()
         try:
             query = _build_alert_query(request.args)
-            limit = max(1, min(int(request.args.get("limit", 50)), 500))
+            limit = max(1, min(int(request.args.get("limit", 50)), MAX_RESULTS_ALERTS))
         except (ValueError, TypeError):
             return jsonify({"error": "Invalid query parameters"}), 400
 
-        rows = list(db["alerts"].aggregate([
+        facet = next(iter(db["alerts"].aggregate([
             {"$match": query},
             {"$group": {
-                "_id": {"rule_id": "$rule_id", "ip": "$ip"},
+                "_id": {"ip": "$ip", "rule_id": "$rule_id"},
                 "rule_name": {"$first": "$rule_name"},
-                "severities": {"$addToSet": "$severity"},
+                "level": {"$max": {"$indexOfArray": [_SEVERITIES, "$severity"]}},
                 "count": {"$sum": 1},
                 "last_seen": {"$max": "$created_at"},
             }},
-            {"$sort": {"last_seen": -1}},
+            # The first rule of each attacker is its most severe one
+            {"$sort": {"level": -1, "last_seen": -1, "_id": 1}},
+            {"$group": {
+                "_id": "$_id.ip",
+                "rule_id": {"$first": "$_id.rule_id"},
+                "rule_name": {"$first": "$rule_name"},
+                "level": {"$first": "$level"},
+                "rules": {"$sum": 1},
+                "count": {"$sum": "$count"},
+                "last_seen": {"$max": "$last_seen"},
+            }},
+            {"$sort": {"level": -1, "last_seen": -1, "_id": 1}},
             {"$facet": {
                 "total": [{"$count": "n"}],
                 "rows": [{"$limit": limit}],
             }},
-        ], allowDiskUse=True))
-        facet = rows[0] if rows else {}
-        total = (facet.get("total") or [{}])[0].get("n", 0)
-        groups = []
-        for r in facet.get("rows") or []:
-            key = r["_id"] or {}
-            severities = [s for s in r.get("severities") or [] if s]
-            groups.append({
-                "rule_id": key.get("rule_id"),
-                "ip": key.get("ip"),
-                "rule_name": r.get("rule_name") or key.get("rule_id"),
-                "severity": min(severities, key=lambda s: _SEVERITY_RANK.get(s, 9)) if severities else None,
-                "count": int(r.get("count", 0)),
+        ], allowDiskUse=True)), {})
+        rows = facet.get("rows") or []
+        threats = {t["ip"]: t for t in db["threats"].find(
+            {"ip": {"$in": [r["_id"] for r in rows]}}, {"_id": 0, "ip": 1, "verdict": 1, "protocol-score": 1})}
+        attackers = []
+        for r in rows:
+            threat = threats.get(r["_id"], {})
+            attackers.append({
+                "ip": r["_id"],
+                "severity": _SEVERITIES[r["level"]] if r["level"] >= 0 else None,
+                "rule_id": r.get("rule_id"),
+                "rule_name": r.get("rule_name") or r.get("rule_id"),
+                "rules": r["rules"],
+                "count": r["count"],
                 "last_seen": r.get("last_seen"),
+                "score": threat.get("protocol-score"),
+                "verdict": threat.get("verdict"),
             })
-        return jsonify({"total": int(total), "groups": groups})
+        total = (facet.get("total") or [{}])[0].get("n", 0)
+        return jsonify({"total": total, "attackers": attackers})
     except PyMongoError:
         return jsonify({"error": "Database error"}), 500
 
